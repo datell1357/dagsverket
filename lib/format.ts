@@ -1,4 +1,4 @@
-import { addDays } from "./dates";
+import { addDays, dateKey } from "./dates";
 
 export type DayRelation = "today" | "tomorrow" | "yesterday" | "other";
 
@@ -8,6 +8,13 @@ export function dayRelation(key: string, todayKey: string): DayRelation {
   if (key === addDays(todayKey, 1)) return "tomorrow";
   if (key === addDays(todayKey, -1)) return "yesterday";
   return "other";
+}
+
+/** Date format for "since …": only the time today, with the day once it is another day. */
+export function sinceFormat(since: Date, now: Date = new Date()) {
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+  if (dateKey(since) === dateKey(now)) return time;
+  return { weekday: "long", day: "numeric", month: "long", ...time } as const;
 }
 
 const WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;

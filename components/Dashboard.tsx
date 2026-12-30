@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { mutate } from "swr";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { ChevronLeft, ChevronRight, Settings, WifiOff } from "lucide-react";
-import { useLiveData } from "@/lib/useLiveData";
+import { createContactMonitor } from "@/lib/contact";
+import { refetchLiveData, useLiveData } from "@/lib/useLiveData";
 import { isoWeek, todayKey } from "@/lib/dates";
-import { dayRelation } from "@/lib/format";
+import { dayRelation, sinceFormat } from "@/lib/format";
 import { WeekNavProvider, useWeekNav } from "@/lib/weekNav";
 import type { WidgetConfig } from "@/lib/widgets";
 import { DashboardGrid } from "./DashboardGrid";
@@ -32,46 +34,31 @@ type DeviceMe =
   | { paired: false; pairingCode: string }
   | { paired: true; device: DashboardData["device"]; profile: DashboardProfile };
 
-const LOST_CONTACT_MS = 2 * 60 * 1000;
-const RETRY_MS = 30_000;
+const DEVICE_KEY = "/api/device/me";
 
-/**
- * The device poll, plus when the server was last reached once the poll has been
- * failing for LOST_CONTACT_MS (null until then).
- */
+/** The device poll, plus when the server was last reached once contact is lost (else null). */
 function useDevicePoll(initial: DashboardData) {
-  const lastContact = useRef(0);
   const [lostSince, setLostSince] = useState<Date | null>(null);
+  const [contact] = useState(() =>
+    createContactMonitor({
+      retry: () => void mutate(DEVICE_KEY),
+      onLost: setLostSince,
+      onRestored: () => {
+        setLostSince(null);
+        // The widgets may be waiting out a long SWR backoff, so without this
+        // the banner would go away while they still show old data.
+        refetchLiveData(DEVICE_KEY);
+      },
+    }),
+  );
+  useEffect(() => contact.start(), [contact]);
 
-  const { data, error } = useLiveData<DeviceMe>("/api/device/me", {
+  const { data } = useLiveData<DeviceMe>(DEVICE_KEY, {
     fallbackData: { paired: true, ...initial },
-    // SWR stops polling while the browser is offline, so lost wifi would never
-    // surface as an error.
-    refreshWhenOffline: true,
-    // SWR's backoff grows to about half an hour; retry steadily so the banner
-    // goes away soon after the server is back.
-    onErrorRetry: (_error, _key, _config, revalidate, opts) => {
-      setTimeout(() => revalidate(opts), RETRY_MS);
-    },
-    onSuccess: () => {
-      lastContact.current = Date.now();
-    },
+    shouldRetryOnError: false, // the contact monitor retries
+    onSuccess: contact.reached,
+    onError: contact.failed,
   });
-  const failing = Boolean(error);
-
-  // The server just rendered this page, so loading it counts as contact.
-  useEffect(() => {
-    lastContact.current = Date.now();
-  }, []);
-
-  useEffect(() => {
-    if (!failing) return;
-    const timer = setTimeout(() => setLostSince(new Date(lastContact.current)), LOST_CONTACT_MS);
-    return () => {
-      clearTimeout(timer);
-      setLostSince(null);
-    };
-  }, [failing]);
 
   return { data, lostSince };
 }
@@ -122,7 +109,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           >
             <WifiOff size={24} className="shrink-0" aria-hidden />
             {t("lostContact", {
-              time: f.dateTime(lostSince, { hour: "2-digit", minute: "2-digit", hour12: false }),
+              time: f.dateTime(lostSince, sinceFormat(lostSince)),
             })}
           </div>
         ) : null}

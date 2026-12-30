@@ -43,6 +43,7 @@ replicas would split the event bus and double the cron sync.
 | `lib/bus`                                     | which data key changed                               | who is listening           |
 | `lib/useLiveData`                             | SWR + the SSE stream, client side                    | the database               |
 | `lib/weekNav`                                 | the day/week the dashboard shows, client side        | the API                    |
+| `lib/contact`                                 | when the server was last reached, steady retries     | React, SWR                 |
 | `components/widgets/*`                        | one widget each, its own data fetch                  | other widgets              |
 | `components/admin/*`                          | admin forms                                          | the dashboard              |
 | `lib/calendarLayout`, `lib/format`, `widgets` | pure helpers, unit-tested                            | everything else            |
@@ -177,8 +178,10 @@ push to `main` and semver tags plus `:latest` on releases.
   failures return `bad("some-code", status)`, a stable machine-readable code the
   UI translates.
 - **Client.** `apiFetch` throws `ApiError(code, status)`. Widgets show their last
-  good data while revalidating; the dashboard shows a "no contact since HH:MM"
-  banner once `/api/device/me` has failed for more than 2 minutes.
+  good data while revalidating; the dashboard shows a "no contact since …"
+  banner once `/api/device/me` has failed for 2 minutes. `lib/contact` retries it
+  every 30 s, whatever the browser says about being online, and all live data is
+  refetched when the server answers again.
 - **Sync.** Per-feed errors are stored on the feed and shown in admin; the cron
   job logs and carries on.
 

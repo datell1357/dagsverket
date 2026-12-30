@@ -108,6 +108,11 @@ function startSse() {
   connect();
 }
 
+/** Refetch everything on screen except `exceptKey`, keeping the shown data meanwhile. */
+export function refetchLiveData(exceptKey: string) {
+  void mutate((key) => typeof key === "string" && key.startsWith("/api/") && key !== exceptKey);
+}
+
 /**
  * SWR bound to the SSE invalidation stream. Polls as a fallback so a wall
  * display recovers even if the stream drops.
@@ -118,6 +123,9 @@ export function useLiveData<T>(key: string | null, config?: SWRConfiguration<T>)
     revalidateOnFocus: true,
     refreshInterval: 60_000,
     keepPreviousData: true,
+    // SWR stops polling and retrying from an `offline` event until an `online`
+    // event, and a wall screen may miss the latter. A failed request costs less.
+    isOnline: () => true,
     ...config,
   });
 }
