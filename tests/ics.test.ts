@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { coversDay } from "../components/widgets/util";
 import { parseIcsEvents } from "../lib/ics";
 
 const ICS = `BEGIN:VCALENDAR
@@ -40,5 +41,112 @@ describe("parseIcsEvents", () => {
       .sort();
     // Tuesdays in September 2026: 8, 15, 22, 29 — minus the 15th (EXDATE).
     expect(weekly).toEqual(["2026-09-08", "2026-09-22", "2026-09-29"]);
+  });
+
+  it("distinguishes Stockholm summer time, UTC and a floating local time", () => {
+    const timed = parseIcsEvents(
+      `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:stockholm
+DTSTART;TZID=Europe/Stockholm:20260910T090000
+DTEND;TZID=Europe/Stockholm:20260910T100000
+END:VEVENT
+BEGIN:VEVENT
+UID:utc
+DTSTART:20260910T090000Z
+DTEND:20260910T100000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:floating
+DTSTART:20260910T090000
+DURATION:PT1H30M
+END:VEVENT
+END:VCALENDAR`,
+      from,
+      to,
+    );
+    const times = Object.fromEntries(timed.map((e) => [e.externalId, [e.start, e.end]]));
+    expect(times).toEqual({
+      stockholm: [new Date("2026-09-10T07:00Z"), new Date("2026-09-10T08:00Z")],
+      utc: [new Date("2026-09-10T09:00Z"), new Date("2026-09-10T10:00Z")],
+      floating: [new Date(2026, 8, 10, 9), new Date(2026, 8, 10, 10, 30)],
+    });
+  });
+
+  it("shows an all-day chip on every covered date up to the exclusive DTEND", () => {
+    const [trip] = parseIcsEvents(
+      `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:trip
+DTSTART;VALUE=DATE:20260903
+DTEND;VALUE=DATE:20260906
+END:VEVENT
+END:VCALENDAR`,
+      from,
+      to,
+    );
+    expect(trip.allDay).toBe(true);
+    const event = { start: trip.start.toISOString(), end: trip.end.toISOString() };
+    const days = ["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"];
+    expect(days.filter((day) => coversDay(event, day))).toEqual([
+      "2026-09-03",
+      "2026-09-04",
+      "2026-09-05",
+    ]);
+  });
+
+  it("moves and renames one lesson, drops the cancelled one and keeps the rest", () => {
+    const lessons = parseIcsEvents(
+      `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//test//dagsverket//EN
+BEGIN:VEVENT
+UID:lesson
+SUMMARY:Music
+LOCATION:Hall
+DTSTART:20260908T170000Z
+DTEND:20260908T180000Z
+RRULE:FREQ=WEEKLY;COUNT=4
+END:VEVENT
+BEGIN:VEVENT
+UID:lesson
+RECURRENCE-ID:20260915T170000Z
+SUMMARY:Rehearsal
+LOCATION:Studio
+DESCRIPTION:Bring music
+DTSTART:20260916T140000Z
+DTEND:20260916T153000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:lesson
+RECURRENCE-ID:20260922T170000Z
+DTSTART:20260922T170000Z
+STATUS:CANCELLED
+END:VEVENT
+END:VCALENDAR`,
+      from,
+      to,
+    );
+    expect(lessons.map((e) => e.externalId)).toEqual([
+      "lesson#2026-09-08",
+      "lesson#2026-09-15",
+      "lesson#2026-09-29",
+    ]);
+    expect(lessons[1]).toMatchObject({
+      title: "Rehearsal",
+      start: new Date("2026-09-16T14:00Z"),
+      end: new Date("2026-09-16T15:30Z"),
+      location: "Studio",
+      notes: "Bring music",
+    });
+    expect(lessons[2]).toMatchObject({
+      title: "Music",
+      start: new Date("2026-09-29T17:00Z"),
+      end: new Date("2026-09-29T18:00Z"),
+      location: "Hall",
+      notes: null,
+    });
   });
 });

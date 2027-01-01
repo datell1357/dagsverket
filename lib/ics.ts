@@ -180,20 +180,22 @@ function expandCalendar(data: CalendarResponse, windowStart: Date, windowEnd: Da
       ? new Date(ev.end)
       : new Date(baseStart.getTime() + (allDay ? DAY_MS : 3_600_000));
     const durationMs = Math.max(0, baseEnd.getTime() - baseStart.getTime());
-    const title = asText(ev.summary) ?? "(utan titel)";
-    const location = asText(ev.location);
-    const notes = asText(ev.description);
 
-    const push = (start: Date, end: Date, suffix?: string) => {
+    const push = (
+      start: Date,
+      end: Date,
+      suffix?: string,
+      instance: Omit<VEvent, "recurrences"> = ev,
+    ) => {
       if (end.getTime() < windowStart.getTime() || start.getTime() > windowEnd.getTime()) return;
       out.push({
         externalId: suffix ? `${uid}#${suffix}` : uid,
-        title,
+        title: asText(instance.summary ?? ev.summary) ?? "(utan titel)",
         start,
         end,
         allDay,
-        location,
-        notes,
+        location: asText(instance.location ?? ev.location),
+        notes: asText(instance.description ?? ev.description),
       });
     };
 
@@ -216,12 +218,13 @@ function expandCalendar(data: CalendarResponse, windowStart: Date, windowEnd: Da
       if (exdates.has(dayKey)) continue;
 
       const override = overrides[dayKey];
+      if (override?.status === "CANCELLED") continue;
       if (override) {
         const os = new Date(override.start as Dateish);
         const oe = override.end
           ? new Date(override.end as Dateish)
           : new Date(os.getTime() + durationMs);
-        push(os, oe, dayKey);
+        push(os, oe, dayKey, override);
       } else {
         push(occ, new Date(occ.getTime() + durationMs), dayKey);
       }
