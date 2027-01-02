@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { coversDay } from "../components/widgets/util";
 import { parseIcsEvents } from "../lib/ics";
 
@@ -95,6 +95,65 @@ END:VCALENDAR`,
       "2026-09-04",
       "2026-09-05",
     ]);
+  });
+
+  describe("cancellations near midnight in Stockholm", () => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", "Europe/Stockholm");
+      return () => vi.unstubAllEnvs();
+    });
+
+    it("skips only the cancelled local date in an all-day series", () => {
+      const days = parseIcsEvents(
+        `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:daily
+DTSTART;VALUE=DATE:20260908
+DTEND;VALUE=DATE:20260909
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:daily
+RECURRENCE-ID;VALUE=DATE:20260909
+DTSTART;VALUE=DATE:20260909
+STATUS:CANCELLED
+END:VEVENT
+END:VCALENDAR`,
+        from,
+        to,
+      );
+      expect(days.map((e) => e.start)).toEqual([
+        new Date("2026-09-08T00:00:00+02:00"),
+        new Date("2026-09-10T00:00:00+02:00"),
+      ]);
+    });
+
+    it("matches a 00:30 TZID occurrence whose UTC date is the previous day", () => {
+      const shifts = parseIcsEvents(
+        `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:shift
+DTSTART;TZID=Europe/Stockholm:20260908T003000
+DTEND;TZID=Europe/Stockholm:20260908T013000
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:shift
+RECURRENCE-ID;TZID=Europe/Stockholm:20260909T003000
+DTSTART;TZID=Europe/Stockholm:20260909T003000
+STATUS:CANCELLED
+END:VEVENT
+END:VCALENDAR`,
+        from,
+        to,
+      );
+      expect(shifts.map((e) => e.start)).toEqual([
+        new Date("2026-09-08T00:30:00+02:00"),
+        new Date("2026-09-10T00:30:00+02:00"),
+      ]);
+    });
   });
 
   it("moves and renames one lesson, drops the cancelled one and keeps the rest", () => {
