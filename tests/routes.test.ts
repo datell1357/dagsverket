@@ -14,7 +14,7 @@ import { DELETE as remove, PATCH as edit } from "../app/api/shopping/[id]/route"
 import { POST as clear } from "../app/api/shopping/clear-checked/route";
 
 // Set the worker's database before any route can import the Prisma singleton.
-vi.hoisted(async () => {
+await vi.hoisted(async () => {
   const { inject } = await import("vitest");
   const url = inject("routeDatabase");
   if (!url) throw new Error("Missing disposable route database");
@@ -60,7 +60,7 @@ it("requires a signed admin session before pruning devices", async () => {
   await db.device.create({ data: {} });
   const request = () => call(prune, "devices/prune", "POST");
   expect((await request()).status).toBe(401);
-  jar.set("dv_admin", { value: "invalid" });
+  jar.set("dv_admin", { value: String(Date.now() + 60_000) });
   expect((await request()).status).toBe(401);
   expect(await db.device.count()).toBe(1);
   await startAdminSession();
@@ -138,8 +138,9 @@ it("reuses a device cookie, pairs once and prunes only unpaired devices", async 
   expect(await current()).toEqual(first);
   expect(await db.device.count()).toBe(1);
 
-  await startAdminSession();
   const data = { code: first.pairingCode, profileId: "family" };
+  expect((await call(pair, "devices/pair", "POST", data)).status).toBe(401);
+  await startAdminSession();
   const paired = await call(pair, "devices/pair", "POST", data);
   expect(await paired.json()).toMatchObject({ id: first.device.id, profileId: "family" });
   expect((await call(pair, "devices/pair", "POST", data)).status).toBe(404);
@@ -151,6 +152,9 @@ it("reuses a device cookie, pairs once and prunes only unpaired devices", async 
 });
 
 it("upserts by date and slot and turns nonempty ingredient lines into shopping items", async () => {
+  const data = { date: "2026-06-03", title: "Pasta" };
+  expect((await call(meal, "meals", "POST", data)).status).toBe(401);
+  expect(await db.mealPlan.count()).toBe(0);
   await startAdminSession();
   const save = async (title: string, slot: string, notes?: string) => {
     const result = await call(meal, "meals", "POST", { date: "2026-06-03", slot, title, notes });
